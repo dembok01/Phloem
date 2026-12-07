@@ -2774,3 +2774,45 @@ only — no migration, RLS, RPC or permission change. Plan and decisions:
   project — see the Portal Elevation note), and the "feel" items (curves, the count-up, the
   mark assembling) which the owner judges on a preview deploy.
 - **Not pushed, not merged.** `main` is production for live patients.
+
+## Clinicians record their own meetings (2026-12-07, migration 0062)
+
+Owner: the coordinator is sometimes busy or forgets to schedule the meeting and mark it done, so
+the doctor (and every care-team member) cannot open the consultation report after meeting the
+client. They must be able to carry on from their own screen. Owner chose **recording only** —
+clinicians do not book upcoming meetings.
+
+- **Screen (clinician):** Consult-form tab → "Record meeting & open form", with the date it was
+  held (default today, not in the future, at most 14 days back). Works whether the coordinator
+  did nothing or booked it and never marked it done. The doctor's first meeting says the date
+  sets the program start. Overview points to it ("Met them already? Record your meeting…")
+  unless the meeting is booked for later. Admin's borrowed desks have no form tab, so no button.
+- **Screen (coordinator):** a done consultation recorded by the clinician reads "Held 3 Dec ·
+  recorded by the doctor"; coordinators get a "Meeting recorded" notification. Scheduling a
+  meeting recorded while the page was open says so ("already recorded as held").
+- **0062:** `record_meeting_held(cons, held_on)` — the assigned clinician of the consultation's
+  type only (fail-closed); from `to_schedule`/`scheduled` with the report pending
+  (`meeting_not_open`); window `bad_meeting_date`; sets `done`, `completed_at` (now if today,
+  else noon IST that day), `marked_done_by`, `scheduled_at` if empty; notifies coordinators;
+  audits `consultation.done` with `recorded_by_role`/`held_on`. `set_consultation_schedule`
+  restated from 0017 (live body verified identical) and refuses a done meeting
+  (`meeting_already_done`).
+- **Unchanged downstream:** everything keys on `meeting_status = 'done'` — the doctor's intake
+  report starts the program from the day after the recorded date (0046), a month-2+ doctor
+  meeting opens the round (0053 trigger), nutritionist uploads, report-overdue hygiene. The
+  trainer's clearance gate stays.
+- **Assumptions:** 14-day window (the one `submit_clinical_form` already uses for the start); a
+  past date is stored as midday IST; the family is not notified (as with `mark_meeting_done`).
+- **Verification:** unit 185/185 (new `lib/meeting-record.test.ts`, 9: the 14-day window, month
+  and year edges, the IST day after 18:30 UTC, which consultation is recordable); tsc 0; eslint 0
+  on the changed files; `npm run build` 0. §16 0062 block, 19 assertions (throwaway users): RED
+  before the migration existed (first assertion, function missing), then 19/19 PASS with the
+  migration inside one rolled-back transaction — refusals (coordinator, wrong role, unassigned
+  doctor, future, 15 days back), the recorded row, coordinator notice, audit, no second record,
+  no scheduling back, trainer still gated on clearance, the doctor's form opens and the program
+  starts the day after the recorded date, psychologist at 14 days back. Every existing
+  id-agnostic block (admin desks → 0061, without 0046's three stale-since-0053 assertions):
+  180/180 PASS with 0062 in the same transaction. Live database untouched (checked after).
+- **Not yet applied / not pushed:** 0062. Apply it BEFORE pushing the UI (the record button needs
+  `record_meeting_held`); the restated `set_consultation_schedule` only adds a refusal, which the
+  old code reports as a generic schedule failure.

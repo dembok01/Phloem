@@ -57,7 +57,7 @@ Legend: ✅ full · 👁 view · 🔸 partial · ❌ none. "Assigned" = active a
 | Performance report (monthly) | ✅ | ❌ status only | 👁 | 👁 | 👁 | ❌ | 🔸 if `share_with_caregiver` |
 | Consultation schedule & statuses | ✅ | ✅ all | 👁 own type | 👁 own type | 👁 own type | 👁 own type | 👁 own member |
 | Care team contact details | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | 🔸 names+roles only |
-| Assign care team / schedule / mark meeting done | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Assign care team / schedule / mark meeting done | ✅ | ✅ | 🔸 record own meeting held (0062) | 🔸 record own meeting held (0062) | 🔸 record own meeting held (0062) | 🔸 record own meeting held (0062) | ❌ |
 | Program trigger / pause / resume / package duration | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Deactivate/reactivate member, suspend accounts, audit log, invites | ✅ | 🔸 client invites only | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Emergency & Safety record + session log (0059) | ✅ | ✅ edit, ask family | 👁 assigned + clear hold | ❌ | 👁 assigned + report | ❌ | ✅ own fill/edit |
@@ -123,6 +123,16 @@ frozen questions) or on their dashboard; the coordinator asks them (`request_saf
 or fills it on a call. An incident holds sessions until the assigned doctor clears it with a
 note; the note is not granted to the coordinator (doctor content). 0060 is applied only after
 the code that renders it is live (the old card flow would hide s6 and block every submit).
+
+**Clinicians record their own meetings (owner request 2026-12-07, migration 0062).** The
+coordinator is no longer on the critical path to a report. The assigned clinician of a
+consultation's type records it as held — `record_meeting_held(cons, held_on)`, from
+`to_schedule` or `scheduled`, today back to 14 days — and their form opens. It is the same row
+change `mark_meeting_done` makes, so the doctor's initial report starts the program from the
+day after the *recorded* date and a month-2+ doctor meeting opens the round (0053). Coordinators
+are notified; the family is not. Clinicians do not book meetings (owner: recording only).
+`set_consultation_schedule` refuses a meeting already done (`meeting_already_done`), so a stale
+coordinator page cannot lock the form again. Assigning the care team stays coordinator/admin.
 
 **Progress report on request (owner request 2026-10-30, migration 0061).** When a family asks
 how things have gone, the admin picks a period on the member page (everything so far, a cycle,
