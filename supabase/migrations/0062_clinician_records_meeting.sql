@@ -54,11 +54,13 @@ begin
   -- Held today: now. Held earlier: midday in India that day (no time was given).
   v_at := case when p_held_on = v_today then now()
                else (p_held_on + time '12:00') at time zone 'Asia/Kolkata' end;
-  -- scheduled_at keeps every done meeting dated, as mark_meeting_done's always were
-  -- (the family's schedule page lists meetings by it).
+  -- scheduled_at keeps every done meeting dated, as mark_meeting_done's always were (the
+  -- family's schedule page lists meetings by it). A meeting held before the time it was
+  -- booked for takes the time it was held, or it would still read as upcoming.
   update consultations
      set meeting_status = 'done', completed_at = v_at, marked_done_by = auth.uid(),
-         scheduled_at = coalesce(scheduled_at, v_at)
+         scheduled_at = case when scheduled_at is null or scheduled_at > v_at then v_at
+                             else scheduled_at end
    where id = p_cons;
 
   select full_name into v_name from members where id = v_cons.member_id;

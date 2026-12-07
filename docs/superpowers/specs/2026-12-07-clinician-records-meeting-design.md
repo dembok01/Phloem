@@ -52,8 +52,9 @@ their own meeting was held**, from their own member page. The form opens at once
   - `record_meeting_held(p_cons uuid, p_held_on date)` — security definer; caller's role must
     equal the consultation type and be assigned (same check as `submit_clinical_form`);
     fail-closed on a null role. Sets `done`, `completed_at` (now() if today, else noon IST on
-    the date), `marked_done_by = auth.uid()`, `scheduled_at = coalesce(scheduled_at, …)` so
-    every done meeting keeps a time (the family's schedule page lists by it). Notifies
+    the date), `marked_done_by = auth.uid()`, `scheduled_at` = the held time when empty or later (so
+    every done meeting keeps a time and none reads as upcoming — the family's schedule page
+    lists by it). Notifies
     coordinators, audits `consultation.done` with `{recorded_by_role, held_on}`.
     Errors: `not_allowed`, `not_found`, `meeting_not_open`, `bad_meeting_date`.
   - `set_consultation_schedule` reproduced from 0017 + refuses a done meeting

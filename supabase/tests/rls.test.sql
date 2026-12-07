@@ -2008,7 +2008,13 @@ insert into results select pg_temp.assert_true('record meeting: a stale coordina
   pg_temp.rmh_schedule('doctor') = 'meeting_already_done');
 insert into results select pg_temp.assert_true('record meeting: normal scheduling still works',
   pg_temp.rmh_schedule('nutritionist') = 'ok');
+-- Booked for tomorrow, held today: the meeting must not stay "upcoming".
+select pg_temp.rmh_as('b1');
+insert into results select pg_temp.assert_true('record meeting: a meeting held before its booking is recorded',
+  pg_temp.rmh_rec('nutritionist', 0) = 'ok');
 reset role;
+insert into results select pg_temp.assert_true('record meeting: held before its booked time, it takes the time it was held',
+  (select scheduled_at <= completed_at from consultations where id = pg_temp.rmh_cons('nutritionist')));
 insert into results select pg_temp.assert_true('record meeting: the doctor''s meeting is still done',
   (select meeting_status = 'done' from consultations where id = pg_temp.rmh_cons('doctor')));
 

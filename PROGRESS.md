@@ -2793,7 +2793,8 @@ clinicians do not book upcoming meetings.
 - **0062:** `record_meeting_held(cons, held_on)` — the assigned clinician of the consultation's
   type only (fail-closed); from `to_schedule`/`scheduled` with the report pending
   (`meeting_not_open`); window `bad_meeting_date`; sets `done`, `completed_at` (now if today,
-  else noon IST that day), `marked_done_by`, `scheduled_at` if empty; notifies coordinators;
+  else noon IST that day), `marked_done_by`, `scheduled_at` if empty or later than
+  the meeting (a meeting held before its booked time must not read as upcoming); notifies coordinators;
   audits `consultation.done` with `recorded_by_role`/`held_on`. `set_consultation_schedule`
   restated from 0017 (live body verified identical) and refuses a done meeting
   (`meeting_already_done`).
@@ -2805,8 +2806,8 @@ clinicians do not book upcoming meetings.
   past date is stored as midday IST; the family is not notified (as with `mark_meeting_done`).
 - **Verification:** unit 185/185 (new `lib/meeting-record.test.ts`, 9: the 14-day window, month
   and year edges, the IST day after 18:30 UTC, which consultation is recordable); tsc 0; eslint 0
-  on the changed files; `npm run build` 0. §16 0062 block, 19 assertions (throwaway users): RED
-  before the migration existed (first assertion, function missing), then 19/19 PASS with the
+  on the changed files; `npm run build` 0. §16 0062 block, 21 assertions (throwaway users): RED
+  before the migration existed (first assertion, function missing), then 21/21 PASS with the
   migration inside one rolled-back transaction — refusals (coordinator, wrong role, unassigned
   doctor, future, 15 days back), the recorded row, coordinator notice, audit, no second record,
   no scheduling back, trainer still gated on clearance, the doctor's form opens and the program
