@@ -54,7 +54,8 @@ const ERRORS: Record<string, string> = {
   assign_failed: "Could not assign — the professional may be inactive.",
   bad_time: "Please choose a valid date and time.",
   schedule_failed: "Could not save the schedule. Please try again.",
-  done_failed: "Could not mark the meeting done — is it scheduled?",
+  done_failed: "Could not mark the meeting done — it may not be scheduled, or the clinician already recorded it.",
+  already_held: "That meeting was already recorded as held, so there is nothing to schedule.",
   close_failed: "Could not close the report — it may already be in or closed.",
   initial_incomplete: "The doctor's initial report must be submitted first.",
   no_package: "There is no package ready to start for this member.",
@@ -131,7 +132,7 @@ export default async function CoordinatorMemberPage({
     supabase
       .from("consultations")
       .select(
-        "id, type, cycle_id, meeting_status, report_status, scheduled_at, completed_at, mode, meeting_link, report_closed_reason, report_closed_note, report_uploaded_by, report_uploaded_at, report_file_name",
+        "id, type, cycle_id, meeting_status, report_status, scheduled_at, completed_at, mode, meeting_link, report_closed_reason, report_closed_note, report_uploaded_by, report_uploaded_at, report_file_name, marked_done_by",
       )
       .eq("member_id", id),
     supabase.from("assignments").select("care_role, care_user_id").eq("member_id", id).eq("active", true),
@@ -460,6 +461,12 @@ export default async function CoordinatorMemberPage({
                     scheduledAt={c.scheduled_at}
                   />
                 </div>
+                {/* 0062: the clinician recorded their own meeting. */}
+                {c.meeting_status === "done" && c.marked_done_by && c.marked_done_by === assignedByRole.get(c.type) ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Held {formatDateIST(c.completed_at)} · recorded by the {ROLE_LABEL[c.type].toLowerCase()}
+                  </p>
+                ) : null}
 
                 {c.meeting_status !== "done" && c.meeting_status !== "cancelled" ? (
                   <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -668,6 +675,7 @@ type ConsultRow = {
   report_uploaded_by: string | null;
   report_uploaded_at: string | null;
   report_file_name: string | null;
+  marked_done_by: string | null;
 };
 
 /** 0055: what was uploaded for this consultation, with View / Replace / Remove. View

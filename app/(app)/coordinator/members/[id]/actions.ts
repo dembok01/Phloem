@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { datetimeLocalToIST } from "@/lib/datetime";
+import { rpcErrorCode } from "@/lib/rpc-errors";
 
 const assignSchema = z.object({
   member_id: z.string().uuid(),
@@ -74,7 +75,8 @@ export async function scheduleConsultation(formData: FormData): Promise<void> {
     p_mode: parsed.data.mode,
     p_link: parsed.data.link,
   });
-  if (error) backTo(parsed.data.member_id, "schedule_failed");
+  // 0062: the clinician recorded the meeting while this page was open.
+  if (error) backTo(parsed.data.member_id, rpcErrorCode(error) === "meeting_already_done" ? "already_held" : "schedule_failed");
   revalidatePath(`/coordinator/members/${parsed.data.member_id}`);
   backTo(parsed.data.member_id, undefined, "scheduled");
 }
