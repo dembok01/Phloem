@@ -1,7 +1,7 @@
 import { cache, Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CheckCircle2, ChevronLeft, Eye, FileCheck2, FilePlus2, Lock, Pencil, ShieldAlert } from "lucide-react";
+import { CalendarCheck, CheckCircle2, ChevronLeft, Eye, FileCheck2, FilePlus2, Lock, Pencil, ShieldAlert } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { EmergencyCard } from "@/components/safety/emergency-card";
@@ -24,6 +24,8 @@ import { FollowUpDraftNotice } from "@/components/forms/follow-up-draft-notice";
 import { FeedbackForm } from "@/components/forms/FeedbackForm";
 import { DocumentList, type DocumentRow } from "@/components/documents/document-list";
 import { currentConsult } from "@/lib/current-consult";
+import { recordableConsult } from "@/lib/meeting-record";
+import { RecordMeetingForm } from "@/components/clinician/record-meeting-form";
 import { MeasureTrends } from "@/components/charts/measure-trends";
 import { CasePanel } from "@/components/cases/case-panel";
 import { MemberTimeline } from "@/components/member-timeline";
@@ -352,10 +354,13 @@ async function OverviewPanel({
   // What needs this clinician right now — makes Overview a launchpad, not a label.
   const { data: ownConsults } = await supabase
     .from("consultations")
-    .select("meeting_status, report_status, scheduled_at, completed_at")
+    .select("meeting_status, report_status, scheduled_at, completed_at, created_at")
     .eq("member_id", memberId)
     .eq("type", role);
   const formDue = (ownConsults ?? []).some((c) => c.meeting_status === "done" && c.report_status === "pending");
+  // 0062: a meeting the clinician can record themselves — unless it is booked for later.
+  const toRecord = formDue || readOnly ? undefined : recordableConsult(ownConsults ?? []);
+  const recordNow = toRecord && !(toRecord.scheduled_at && new Date(toRecord.scheduled_at).getTime() > Date.now());
   const draft = role === "doctor" && !readOnly ? writtenDraft(await followUpDrafts(supabase, memberId, userId)) : null;
   const nextOwn = (ownConsults ?? [])
     .filter((c) => c.meeting_status === "scheduled" && c.scheduled_at)
@@ -422,6 +427,13 @@ async function OverviewPanel({
         </Callout>
       ) : formDue ? (
         <Callout icon={FileCheck2}>Their consultation form is due.</Callout>
+      ) : recordNow ? (
+        <Callout
+          icon={CalendarCheck}
+          action={{ href: `/clinician/clients/${memberId}?tab=form`, label: "Record the meeting" }}
+        >
+          Met them already? Record your meeting to open the form.
+        </Callout>
       ) : null}
       {draft ? (
         <FollowUpDraftNotice memberId={memberId} responseId={draft.id} started={formatDateIST(draft.created_at)} />
@@ -836,6 +848,9 @@ async function FormPanel({
 
   if (!submittable) {
     const latest = currentConsult(consults ?? []);
+    // 0062: a meeting not yet marked held is the clinician's to record — no waiting on
+    // the coordinator to schedule it or mark it done.
+    const recordable = recordableConsult(consults ?? []);
     const submitted = latest?.report_status === "submitted";
     // Post-submit is a doorway, not a dead end (C4): link to the report it made.
     const lastOwnReport = submitted
@@ -856,16 +871,33 @@ async function FormPanel({
         ? "Your report for this consultation is in."
         : latest.report_status === "closed"
           ? "The coordinator closed this report — it reached the family another way, or isn't needed."
-          : latest.meeting_status === "scheduled"
-            ? `The form opens after the coordinator marks the meeting done (scheduled ${formatDateTimeIST(latest.scheduled_at)}).`
-            : "The form opens once your meeting is scheduled and marked done.";
+          : // Only a cancelled consultation is left here: an unheld one is recordable above.
+            "Nothing is due right now.";
     return (
       <div className="space-y-4">
         {draftNotice}
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-8 text-center">
             {submitted ? <CheckCircle2 className="size-6 text-success" aria-hidden /> : null}
-            <p className="text-sm text-muted-foreground">{message}</p>
+            {recordable ? (
+              <RecordMeetingForm
+                memberId={memberId}
+                consultationId={recordable.id}
+                today={todayIST()}
+                scheduledLabel={
+                  recordable.meeting_status === "scheduled" && recordable.scheduled_at
+                    ? formatDateTimeIST(recordable.scheduled_at)
+                    : null
+                }
+                note={
+                  role === "doctor" && recordable.cycle_id === null && !programRunning
+                    ? "Your first meeting sets the start: the program begins the day after this date."
+                    : undefined
+                }
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground">{message}</p>
+            )}
             {lastOwnReport ? (
               <ReportPeek
                 reportId={lastOwnReport.id}

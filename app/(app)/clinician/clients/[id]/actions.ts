@@ -7,6 +7,8 @@ import type { Database, Json } from "@/lib/supabase/database.types";
 import { buildClinicalReport } from "@/lib/reports/build/clinical";
 import { type RpcErrorCode } from "@/lib/rpc-errors";
 import { actionOk, actionFail, actionFromError, type ActionResult } from "@/lib/action-result";
+import { checkHeldOn } from "@/lib/meeting-record";
+import { todayIST } from "@/lib/progress-period";
 
 type CareRole = Database["public"]["Enums"]["care_role"];
 type ReportType = Database["public"]["Enums"]["report_type"];
@@ -33,10 +35,45 @@ function reportTypeFor(role: CareRole, isInitial: boolean): ReportType {
 const RPC_MESSAGES: Partial<Record<RpcErrorCode, string>> = {
   awaiting_doctor_clearance:
     "The doctor has not cleared this member for exercise yet — the form stays locked until then.",
-  meeting_not_done: "This meeting hasn't been marked done by the coordinator yet.",
+  meeting_not_done: "Record the meeting first — the form opens once it's marked held.",
   not_allowed: "You are not assigned to this member for this consultation.",
   template_missing: "The form template is missing.",
 };
+
+const recordMeetingSchema = z.object({
+  member_id: z.string().uuid(),
+  consultation_id: z.string().uuid(),
+  held_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+/**
+ * 0062 — the clinician records that their own meeting was held, so the form opens
+ * without waiting for the coordinator. `record_meeting_held` re-checks the role,
+ * the assignment, the meeting's state and the date window.
+ */
+export async function recordMeetingHeld(input: {
+  member_id: string;
+  consultation_id: string;
+  held_on: string;
+}): Promise<ActionResult> {
+  const parsed = recordMeetingSchema.safeParse(input);
+  if (!parsed.success) return actionFail("Choose the date of the meeting.");
+  const { member_id, consultation_id, held_on } = parsed.data;
+  const dateProblem = checkHeldOn(held_on, todayIST());
+  if (dateProblem) return actionFail(dateProblem, "bad_meeting_date");
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("record_meeting_held", { p_cons: consultation_id, p_held_on: held_on });
+  if (error) {
+    return actionFromError(error, "Could not record the meeting. Please try again.", {
+      meeting_not_open: "This meeting is already marked done — refresh to open the form.",
+      bad_meeting_date: "Record a meeting from the last 14 days. For an older one, ask the coordinator.",
+      not_allowed: "You are not assigned to this member for this consultation.",
+    });
+  }
+  revalidatePath(`/clinician/clients/${member_id}`);
+  return actionOk(undefined);
+}
 
 const feedbackSchema = z.object({ response_id: z.string().uuid() });
 
