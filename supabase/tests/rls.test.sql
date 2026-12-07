@@ -1917,6 +1917,120 @@ insert into results select pg_temp.assert_true('progress report: an all-time sum
   record_progress_summary((select m from t61), null, '{"title":"t","sections":[]}'::jsonb, false)
     <> (select id from t61r));
 
+-- ============ 0062: a clinician records their own meeting ============
+-- Owner request 2026-12-07: the care team carries on without the coordinator. The
+-- assigned clinician of the consultation's type records that the meeting was held (up
+-- to 14 days back) and the form opens; nobody else may, and a done meeting cannot be
+-- scheduled back. Self-contained throwaway users; everything rolls back.
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into auth.users (id, instance_id, aud, role, email)
+select ('0f0f0000-0000-4000-8000-0000000062' || k)::uuid, '00000000-0000-0000-0000-000000000000',
+       'authenticated', 'authenticated', 'rmh-' || k || '@example.test'
+  from unnest(array['c1','d1','d2','b1','e1','f1']) k;
+insert into profiles (id, role, full_name, email)
+select ('0f0f0000-0000-4000-8000-0000000062' || k)::uuid, r::user_role, 'RMH ' || k, 'rmh-' || k || '@example.test'
+  from (values ('c1','coordinator'),('d1','doctor'),('d2','doctor'),('b1','nutritionist'),
+               ('e1','trainer'),('f1','psychologist')) v(k, r);
+create temp table rmh as
+select gen_random_uuid() as m1, (now() at time zone 'Asia/Kolkata')::date as today;
+grant select on rmh to authenticated;
+insert into members(id, full_name, caregiver_id, status)
+  select m1, 'RMH one — test fixture', null, 'assigned'::member_status from rmh;
+insert into packages(member_id) select m1 from rmh;
+insert into assignments(member_id, care_user_id, care_role)
+  select m1, ('0f0f0000-0000-4000-8000-0000000062' || k)::uuid, r::care_role
+    from rmh, (values ('d1','doctor'),('b1','nutritionist'),('e1','trainer'),('f1','psychologist')) v(k, r);
+insert into consultations(member_id, type)
+  select m1, r::care_role from rmh, unnest(array['doctor','nutritionist','trainer','psychologist']) r;
+create temp table rmh_c as
+select type::text as t, id from consultations where member_id = (select m1 from rmh);
+grant select on rmh_c to authenticated;
+
+create function pg_temp.rmh_try(q text) returns text language plpgsql as $$
+begin execute q; return 'ok'; exception when others then return SQLERRM; end $$;
+create function pg_temp.rmh_as(k text) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub',
+    ('0f0f0000-0000-4000-8000-0000000062' || k)::uuid, 'role', 'authenticated')::text, true) $$;
+create function pg_temp.rmh_cons(t text) returns uuid language sql as $$
+  select id from rmh_c where rmh_c.t = $1 $$;
+create function pg_temp.rmh_rec(t text, back int) returns text language sql as $$
+  select pg_temp.rmh_try(format('select record_meeting_held(%L, %L::date)',
+    pg_temp.rmh_cons(t), (select today - back from rmh))) $$;
+create function pg_temp.rmh_submit(t text, answers jsonb) returns text language sql as $$
+  select pg_temp.rmh_try(format('select submit_clinical_form(%L, %L::jsonb)', pg_temp.rmh_cons(t), answers)) $$;
+create function pg_temp.rmh_schedule(t text) returns text language sql as $$
+  select pg_temp.rmh_try(format('select set_consultation_schedule(%L, %L::timestamptz, %L::consult_mode)',
+    pg_temp.rmh_cons(t), now() + interval '1 day', 'video')) $$;
+
+set local role authenticated;
+select pg_temp.rmh_as('c1');
+insert into results select pg_temp.assert_true('record meeting: the coordinator cannot (they mark it done)',
+  pg_temp.rmh_rec('doctor', 1) = 'not_allowed');
+select pg_temp.rmh_as('b1');
+insert into results select pg_temp.assert_true('record meeting: the nutritionist cannot record the doctor''s meeting',
+  pg_temp.rmh_rec('doctor', 1) = 'not_allowed');
+select pg_temp.rmh_as('d2');
+insert into results select pg_temp.assert_true('record meeting: an unassigned doctor cannot',
+  pg_temp.rmh_rec('doctor', 1) = 'not_allowed');
+select pg_temp.rmh_as('d1');
+insert into results select pg_temp.assert_true('record meeting: not in the future',
+  pg_temp.rmh_rec('doctor', -1) = 'bad_meeting_date');
+insert into results select pg_temp.assert_true('record meeting: not more than 14 days back',
+  pg_temp.rmh_rec('doctor', 15) = 'bad_meeting_date');
+insert into results select pg_temp.assert_true('record meeting: the assigned doctor records an unscheduled meeting held 3 days ago',
+  pg_temp.rmh_rec('doctor', 3) = 'ok');
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into results select pg_temp.assert_true('record meeting: done, dated the day it was held, by the doctor, with a time',
+  (select meeting_status = 'done'
+          and (completed_at at time zone 'Asia/Kolkata')::date = (select today - 3 from rmh)
+          and marked_done_by = '0f0f0000-0000-4000-8000-0000000062d1'::uuid
+          and scheduled_at is not null
+     from consultations where id = pg_temp.rmh_cons('doctor')));
+insert into results select pg_temp.assert_true('record meeting: the coordinator is told',
+  exists (select 1 from notifications
+           where user_id = '0f0f0000-0000-4000-8000-0000000062c1'::uuid and type = 'meeting_recorded'
+             and link = '/coordinator/members/' || (select m1 from rmh)));
+insert into results select pg_temp.assert_eq('record meeting: audited with who recorded it',
+  (select count(*) from audit_log
+    where action = 'consultation.done' and entity_id = pg_temp.rmh_cons('doctor')
+      and meta->>'recorded_by_role' = 'doctor'), 1);
+
+set local role authenticated;
+select pg_temp.rmh_as('d1');
+insert into results select pg_temp.assert_true('record meeting: a held meeting cannot be recorded again',
+  pg_temp.rmh_rec('doctor', 0) = 'meeting_not_open');
+select pg_temp.rmh_as('c1');
+insert into results select pg_temp.assert_true('record meeting: the coordinator''s mark-done finds it already done',
+  pg_temp.rmh_try(format('select mark_meeting_done(%L)', pg_temp.rmh_cons('doctor'))) = 'not_scheduled');
+insert into results select pg_temp.assert_true('record meeting: a stale coordinator page cannot schedule it back',
+  pg_temp.rmh_schedule('doctor') = 'meeting_already_done');
+insert into results select pg_temp.assert_true('record meeting: normal scheduling still works',
+  pg_temp.rmh_schedule('nutritionist') = 'ok');
+reset role;
+insert into results select pg_temp.assert_true('record meeting: the doctor''s meeting is still done',
+  (select meeting_status = 'done' from consultations where id = pg_temp.rmh_cons('doctor')));
+
+-- The trainer's gate is clinical, not the coordinator's: still waits for clearance.
+set local role authenticated;
+select pg_temp.rmh_as('e1');
+insert into results select pg_temp.assert_true('record meeting: the trainer records theirs',
+  pg_temp.rmh_rec('trainer', 0) = 'ok');
+insert into results select pg_temp.assert_true('record meeting: the trainer''s form still waits for the doctor''s clearance',
+  pg_temp.rmh_submit('trainer', '{}') = 'awaiting_doctor_clearance');
+select pg_temp.rmh_as('d1');
+insert into results select pg_temp.assert_true('record meeting: the doctor''s form opens without the coordinator',
+  pg_temp.rmh_submit('doctor', '{"clearance":"cleared"}') = 'ok');
+select pg_temp.rmh_as('f1');
+insert into results select pg_temp.assert_true('record meeting: the psychologist records theirs, 14 days back',
+  pg_temp.rmh_rec('psychologist', 14) = 'ok');
+reset role;
+select set_config('request.jwt.claims', '', true);
+insert into results select pg_temp.assert_true('record meeting: the program starts the day after the recorded meeting',
+  (select status = 'active' and start_date = (select today - 2 from rmh)
+     from packages where member_id = (select m1 from rmh)));
+
 select line from results;
 
 rollback;

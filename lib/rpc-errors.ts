@@ -91,6 +91,10 @@ export const RPC_ERROR_CODES = [
   "not_on_hold",
   // 0061 progress report for a chosen period
   "bad_period",
+  // 0062 a clinician records their own meeting
+  "meeting_not_open",
+  "bad_meeting_date",
+  "meeting_already_done",
 ] as const;
 
 export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];
@@ -116,7 +120,7 @@ export const RPC_ERROR_COPY: Record<RpcErrorCode, string> = {
   invalid_response: "We couldn't find your saved answers. Please refresh and try again.",
   role_mismatch_or_inactive: "That professional's role doesn't match, or their account is inactive.",
   not_scheduled: "This consultation hasn't been scheduled yet.",
-  meeting_not_done: "This meeting hasn't been marked done by the coordinator yet.",
+  meeting_not_done: "This meeting hasn't been marked done yet.",
   awaiting_doctor_clearance:
     "The doctor has not cleared this member for exercise yet — the form stays locked until then.",
   template_missing: "The form template is missing. Please contact support.",
@@ -179,6 +183,9 @@ export const RPC_ERROR_COPY: Record<RpcErrorCode, string> = {
   note_required: "Add a short note on why sessions can restart.",
   not_on_hold: "Sessions aren't on hold any more.",
   bad_period: "Choose a start date before the end date, ending no later than today.",
+  meeting_not_open: "This meeting is already marked done, or was cancelled. Refresh the page.",
+  bad_meeting_date: "Choose a date from the last 14 days, not in the future.",
+  meeting_already_done: "That meeting was already recorded as held, so there is nothing to schedule.",
   field_not_allowed: "You can't change that field. Ask your coordinator if it needs correcting.",
   name_required: "A name is required.",
   bad_age: "Age must be between 1 and 120.",

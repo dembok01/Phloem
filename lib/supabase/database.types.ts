@@ -1808,6 +1808,10 @@ export type Database = {
         Args: { p_duration_months: number; p_member: string }
         Returns: string
       }
+      record_meeting_held: {
+        Args: { p_cons: string; p_held_on: string }
+        Returns: undefined
+      }
       record_progress_report: {
         Args: {
           p_content: Json
