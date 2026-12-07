@@ -2814,6 +2814,8 @@ clinicians do not book upcoming meetings.
   starts the day after the recorded date, psychologist at 14 days back. Every existing
   id-agnostic block (admin desks → 0061, without 0046's three stale-since-0053 assertions):
   180/180 PASS with 0062 in the same transaction. Live database untouched (checked after).
-- **Not yet applied / not pushed:** 0062. Apply it BEFORE pushing the UI (the record button needs
-  `record_meeting_held`); the restated `set_consultation_schedule` only adds a refusal, which the
-  old code reports as a generic schedule failure.
+- **Applied 2026-12-07** (version 20261207111636) through `supabase db query --linked` with the
+  migration-history row written in the same transaction — the Supabase MCP server would not
+  connect this session. Live check after: `record_meeting_held` executable by `authenticated`
+  only, `set_consultation_schedule` carries the guard, §16 0062 block 21/21 PASS against the
+  live functions (rolled back). Applied before the push, as the record button needs it.
